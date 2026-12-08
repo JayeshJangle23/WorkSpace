@@ -2,10 +2,17 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 const prisma = require("../config/db.js");
 const { cacheDel, cacheDelPattern, KEYS } = require("../config/redis");
+const { getRuntimeConfig } = require("../config/runtimeConfig");
+const {
+  validateAllowedKeys,
+  validateEmail,
+  validateString,
+} = require("../utils/inputValidation");
 
+const { cookieSecure } = getRuntimeConfig();
 const COOKIE_OPTIONS = {
   httpOnly: true,
-  secure: false, 
+  secure: cookieSecure,
   sameSite: "lax",
   path: "/",
 };
@@ -13,9 +20,21 @@ const COOKIE_OPTIONS = {
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    const validationError =
+      validateAllowedKeys(req.body, ["email", "password"]) ||
+      validateEmail(email) ||
+      validateString(password, "Password", {
+        required: true,
+        minLength: 1,
+        maxLength: 128,
+        trim: false,
+      });
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
+    }
 
     const user = await prisma.user.findUnique({
-      where: { email },
+      where: { email: email.trim().toLowerCase() },
     });
 
     if (!user) {
@@ -64,6 +83,7 @@ const login = async (req, res) => {
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        avatarUrl: user.avatarUrl,
       },
     });
 

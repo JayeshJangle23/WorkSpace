@@ -1,31 +1,60 @@
 const prisma = require("../config/db");
 const { cacheGet, cacheSet, cacheDel, cacheDelPattern, TTL, KEYS } = require("../config/redis");
+const {
+  validateAllowedKeys,
+  validateId,
+  validateString,
+} = require("../utils/inputValidation");
+
+const validateTeamFields = (body, { partial = false } = {}) => {
+  const allowedKeysError = validateAllowedKeys(body, ["name", "managerId", "description"]);
+  if (allowedKeysError) return allowedKeysError;
+  if (partial && Object.keys(body).length === 0) {
+    return "Provide at least one field to update";
+  }
+
+  const nameError = body.name !== undefined || !partial
+    ? validateString(body.name, "Team name", {
+        required: true,
+        minLength: 1,
+        maxLength: 100,
+      })
+    : null;
+  if (nameError) return nameError;
+
+  const descriptionError = validateString(body.description, "Description", {
+    maxLength: 1000,
+  });
+  if (descriptionError) return descriptionError;
+
+  if (body.managerId !== undefined || !partial) {
+    return validateId(body.managerId, "Manager ID");
+  }
+  return null;
+};
 
 const createTeam = async (req, res) => {
   try {
     const { name, managerId, description } = req.body;
 
-    if (!name || !managerId) {
-      return res
-        .status(400)
-        .json({ message: "Name and managerId are required" });
-    }
+    const validationError = validateTeamFields(req.body);
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const existingUser = await prisma.user.findUnique({
       where: { id: managerId },
     });
 
-    if (!existingUser) {
-      return res.status(404).json({
-        message: "Manager not found",
+    if (!existingUser || existingUser.role !== "MANAGER" || !existingUser.isActive) {
+      return res.status(400).json({
+        message: "Choose an active manager account",
       });
     }
 
     const team = await prisma.team.create({
       data: {
-        name,
+        name: name.trim(),
         managerId,
-        description,
+        description: description?.trim() || null,
       },
     });
 
@@ -79,6 +108,7 @@ const getTeams = async (req, res) => {
             id: true,
             fullName: true,
             email: true,
+            avatarUrl: true,
           },
         },
         _count: {
@@ -117,6 +147,7 @@ const getTeamById = async (req, res) => {
           id: true,
           fullName: true,
           email: true,
+          avatarUrl: true,
         },
       },
       _count: {
@@ -135,6 +166,7 @@ const getTeamById = async (req, res) => {
               id: true,
               fullName: true,
               email: true,
+              avatarUrl: true,
             },
           },
         },
@@ -166,6 +198,8 @@ const editTeam = async (req, res) => {
   try {
     const teamId = req.params.teamId;
     const { name, description, managerId } = req.body;
+    const validationError = validateTeamFields(req.body, { partial: true });
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const existingTeam = await prisma.team.findUnique({
       where: { id: teamId },
@@ -182,17 +216,19 @@ const editTeam = async (req, res) => {
         where: { id: managerId },
       });
 
-      if (!manager) {
-        return res.status(404).json({
-          message: "Manager not found",
+      if (!manager || manager.role !== "MANAGER" || !manager.isActive) {
+        return res.status(400).json({
+          message: "Choose an active manager account",
         });
       }
     }
 
     const data = {};
 
-    if (name !== undefined) data.name = name;
-    if (description !== undefined) data.description = description;
+    if (name !== undefined) data.name = name.trim();
+    if (description !== undefined) {
+      data.description = description === null ? null : description.trim() || null;
+    }
     if (managerId !== undefined) data.managerId = managerId;
 
     const team = await prisma.team.update({
@@ -263,19 +299,17 @@ const createTeamMembers = async (req, res) => {
     const { teamId } = req.params;
     const { userId } = req.body;
 
-    if (!userId) {
-      return res.status(400).json({
-        message: "User ID is required",
-      });
-    }
+    const validationError =
+      validateAllowedKeys(req.body, ["userId"]) || validateId(userId, "User ID");
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
     });
 
-    if (!user) {
-      return res.status(404).json({
-        message: "User not found",
+    if (!user || user.role !== "EMPLOYEE" || !user.isActive) {
+      return res.status(400).json({
+        message: "Choose an active employee account",
       });
     }
 
@@ -404,6 +438,7 @@ const getTeamMembers = async (req, res) => {
             id: true,
             fullName: true,
             email: true,
+            avatarUrl: true,
           },
         },
       },

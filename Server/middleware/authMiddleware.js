@@ -3,18 +3,23 @@ const prisma = require("../config/db.js");
 const { cacheGet, cacheSet, TTL, KEYS } = require("../config/redis");
 
 const authMiddleware = async (req, res, next) => {
+  const token = req.cookies?.token;
+  if (!token) {
+    return res.status(401).json({
+      message: "Authentication token required",
+    });
+  }
+
+  let decoded;
   try {
-    
-    const token = req.cookies?.token;
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({
+      message: "Invalid or expired token",
+    });
+  }
 
-    if (!token) {
-      return res.status(401).json({
-        message: "Authentication token required",
-      });
-    }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
+  try {
     const cacheKey = KEYS.userSession(decoded.id);
     const cachedUser = await cacheGet(cacheKey);
 
@@ -43,11 +48,11 @@ const authMiddleware = async (req, res, next) => {
     await cacheSet(cacheKey, user, TTL.USER_SESSION);
 
     req.user = user;
-    next();
-
+    return next();
   } catch (error) {
-    return res.status(401).json({
-      message: "Invalid or expired token",
+    console.error("Authentication lookup failed:", error.message);
+    return res.status(500).json({
+      message: "Unable to verify your session right now",
     });
   }
 };

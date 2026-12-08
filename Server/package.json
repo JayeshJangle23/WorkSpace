@@ -3,13 +3,20 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test",
+    "build": "npx prisma generate --config ./prisma7.config.ts",
+    "start": "node index.js",
+    "seed:demo": "node prisma/seed.js",
+    "migrate:deploy": "npx prisma migrate deploy --config ./prisma7.config.ts",
     "dev": "nodemon index.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
+  "engines": {
+    "node": ">=22.12.0 <23"
+  },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
@@ -18,6 +25,7 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
+    "express": "^5.3.0",
     "ioredis": "^5.6.1",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.0.0",

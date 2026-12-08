@@ -4,11 +4,14 @@ import { Plus, Users, Pencil, Trash2, UserPlus, UserMinus } from "lucide-react";
 import api from "../api/axios";
 import Modal from "../components/Modal";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/useToast";
+import Avatar from "../components/Avatar";
 
 const initForm = { name: "", description: "", managerId: "" };
 
 export default function Teams() {
   const { user } = useAuth();
+  const toast = useToast();
   const [teams, setTeams] = useState([]);
   const [users, setUsers] = useState([]);
   const [form, setForm] = useState(initForm);
@@ -48,9 +51,13 @@ export default function Teams() {
 
   const saveTeam = async (e) => {
     e.preventDefault();
+    setError("");
+    if (!form.name.trim()) return setError("Team name is required.");
+    if (!form.managerId) return setError("Choose a manager.");
     try {
       editing ? await api.patch(`/teams/${editing}`, form) : await api.post("/teams", form);
       setModal(""); await loadData();
+      toast.success(editing ? "Team updated" : "Team created");
     } catch (err) { setError(err.response?.data?.message || "Unable to save"); }
   };
 
@@ -72,12 +79,13 @@ export default function Teams() {
     try {
       await api.delete(`/teams/${selected.id}/members/${uid}`);
       await viewTeam(selected.id); await loadData();
+      toast.success("Member removed");
     } catch (err) { setError(err.response?.data?.message || "Unable to remove"); }
   };
 
   const deleteTeam = async (id) => {
     if (!window.confirm("Delete this team?")) return;
-    try { await api.delete(`/teams/${id}`); setError(""); await loadData(); }
+    try { await api.delete(`/teams/${id}`); setError(""); await loadData(); toast.success("Team deleted"); }
     catch (err) { setError(err.response?.data?.message || "Unable to delete"); }
   };
 
@@ -137,7 +145,8 @@ export default function Teams() {
           ].map(({ label, key, tag: Tag }) => (
             <div key={key} className="flex flex-col gap-1.5">
               <label className="text-xs font-bold" style={{ color: "var(--text-2)" }}>{label}</label>
-              <Tag className="field" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} required={key === "name"} />
+              <Tag className="field" value={form[key]} maxLength={key === "name" ? 100 : 1000}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value })} required={key === "name"} />
             </div>
           ))}
           <div className="flex flex-col gap-1.5">
@@ -178,6 +187,7 @@ export default function Teams() {
               <div key={m.id} className="flex items-center justify-between gap-3 py-2.5"
                 style={{ borderBottom: "1px solid var(--border)" }}>
                 <div>
+                  <Avatar src={m.user?.avatarUrl} name={m.user?.fullName} className="w-8 h-8 text-xs mb-1" />
                   <strong className="block text-token text-xs">{m.user?.fullName}</strong>
                   <small className="text-muted text-[11px]">{m.user?.email}</small>
                 </div>

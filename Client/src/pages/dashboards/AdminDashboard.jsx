@@ -3,6 +3,7 @@ import {
   Users, UserCheck, ShieldCheck, UsersRound,
   CheckSquare, Clock, ClipboardCheck,
 } from "lucide-react";
+import Avatar from "../../components/Avatar";
 
 const cards = (s) => [
   { label: "Total Users", value: s.totalUsers, icon: Users, color: "#8877EF" },
@@ -59,10 +60,7 @@ export default function AdminDashboard({ data }) {
           <p className="text-muted text-xs mb-4">Recently registered workspace members.</p>
           {recentUsers?.length ? recentUsers.map((u) => (
             <div key={u.id} className="flex items-center gap-3 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
-              <div className="w-9 h-9 rounded-xl grid place-items-center font-bold text-sm flex-shrink-0"
-                style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
-                {u.fullName?.charAt(0)}
-              </div>
+              <Avatar src={u.avatarUrl} name={u.fullName} className="w-9 h-9 text-sm" />
               <div className="flex-1 min-w-0">
                 <strong className="block font-heading text-token text-xs truncate">{u.fullName}</strong>
                 <small className="block font-body text-muted text-[11px]">{u.email}</small>

@@ -1,8 +1,89 @@
 const prisma = require("../config/db");
 const { cacheGet, cacheSet, cacheDel, cacheDelPattern, TTL, KEYS } = require("../config/redis");
 const { logActivity } = require("../utils/activityLogger");
+const { validateTaskStatusChange } = require("../utils/taskStatusValidation");
+const {
+  validateAllowedKeys,
+  validateDate,
+  validateDateRange,
+  validateEnum,
+  validateId,
+  validateIdArray,
+  isValidAttachmentContent,
+  validateString,
+} = require("../utils/inputValidation");
 const path = require("path");
 const fs = require("fs");
+
+const TASK_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"];
+const TASK_FIELDS = [
+  "title",
+  "description",
+  "startDate",
+  "dueDate",
+  "teamId",
+  "priority",
+  "assigneeIds",
+];
+
+const validateTaskInput = (body, { partial = false } = {}) => {
+  const allowedKeysError = validateAllowedKeys(body, TASK_FIELDS);
+  if (allowedKeysError) return allowedKeysError;
+  if (partial && Object.keys(body).length === 0) {
+    return "Provide at least one field to update";
+  }
+  if (body.title !== undefined || !partial) {
+    const error = validateString(body.title, "Task title", {
+      required: true,
+      minLength: 1,
+      maxLength: 150,
+    });
+    if (error) return error;
+  }
+  const descriptionError = validateString(body.description, "Description", {
+    maxLength: 5000,
+  });
+  if (descriptionError) return descriptionError;
+  if (body.teamId !== undefined || !partial) {
+    const error = validateId(body.teamId, "Team ID");
+    if (error) return error;
+  }
+  if (body.priority !== undefined) {
+    const error = validateEnum(body.priority, "Priority", TASK_PRIORITIES);
+    if (error) return error;
+  }
+  if (body.assigneeIds !== undefined) {
+    const error = validateIdArray(body.assigneeIds, "Assignees");
+    if (error) return error;
+  }
+  const startDateError = validateDate(body.startDate, "Start date");
+  if (startDateError) return startDateError;
+  return validateDate(body.dueDate, "Due date");
+};
+
+const notifyTaskUsers = async (req, task, userIds, { title, body, data }) => {
+  const io = req.app.get("io");
+  for (const userId of [...new Set(userIds)].filter((id) => id && id !== req.user.id)) {
+    try {
+      const notification = await prisma.notification.create({
+        data: { userId, type: "TASK_UPDATED", title, body, data },
+      });
+      io?.to(`user:${userId}`).emit("notification:new", notification);
+      await cacheDel(
+        KEYS.notificationsUnread(userId),
+        KEYS.notifications(userId),
+      );
+    } catch (error) {
+      console.error(`Task notification failed for ${userId}:`, error.message);
+    }
+  }
+};
+
+const getTaskNotificationRecipients = (task) => [
+  ...task.assignments.map((assignment) => assignment.userId),
+  task.team.managerId,
+  task.createdById,
+];
 
 const createTask = async (req, res) => {
   try {
@@ -17,12 +98,10 @@ const createTask = async (req, res) => {
     } = req.body;
 
     const createdById = req.user.id;
-
-    if (!title || !teamId || !createdById) {
-      return res
-        .status(400)
-        .json({ message: "Title and teamId are required" });
-    }
+    const validationError = validateTaskInput(req.body);
+    if (validationError) return res.status(400).json({ message: validationError });
+    const dateError = validateDateRange(startDate, dueDate);
+    if (dateError) return res.status(400).json({ message: dateError });
 
     const team = await prisma.team.findUnique({
       where: { id: teamId },
@@ -50,8 +129,8 @@ const createTask = async (req, res) => {
     const task = await prisma.$transaction(async (tx) => {
       const newTask = await tx.task.create({
         data: {
-          title,
-          description,
+          title: title.trim(),
+          description: typeof description === "string" ? description.trim() || null : null,
           createdById,
           teamId,
           priority: priority || "MEDIUM",
@@ -78,11 +157,11 @@ const createTask = async (req, res) => {
       include: {
         team: true,
         createdBy: {
-          select: { id: true, fullName: true, email: true },
+          select: { id: true, fullName: true, email: true, avatarUrl: true },
         },
         assignments: {
           include: {
-            user: { select: { id: true, fullName: true, email: true } },
+            user: { select: { id: true, fullName: true, email: true, avatarUrl: true } },
           },
         },
       },
@@ -177,11 +256,11 @@ const getTasks = async (req, res) => {
       include: {
         team: true,
         createdBy: {
-          select: { id: true, fullName: true, email: true },
+          select: { id: true, fullName: true, email: true, avatarUrl: true },
         },
         assignments: {
           include: {
-            user: { select: { id: true, fullName: true, email: true } },
+            user: { select: { id: true, fullName: true, email: true, avatarUrl: true } },
           },
         },
       },
@@ -214,11 +293,11 @@ const getTaskById = async (req, res) => {
       include: {
         team: true,
         createdBy: {
-          select: { id: true, fullName: true, email: true },
+          select: { id: true, fullName: true, email: true, avatarUrl: true },
         },
         assignments: {
           include: {
-            user: { select: { id: true, fullName: true, email: true } },
+            user: { select: { id: true, fullName: true, email: true, avatarUrl: true } },
           },
         },
         comments: true,
@@ -255,6 +334,8 @@ const editTask = async (req, res) => {
       assigneeIds,
     } = req.body;
     const assignedById = req.user?.id;
+    const validationError = validateTaskInput(req.body, { partial: true });
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const existingTask = await prisma.task.findUnique({
       where: { id: taskId },
@@ -266,6 +347,12 @@ const editTask = async (req, res) => {
       });
     }
 
+    const dateError = validateDateRange(
+      startDate === undefined ? existingTask.startDate?.toISOString() || null : startDate,
+      dueDate === undefined ? existingTask.dueDate?.toISOString() || null : dueDate,
+    );
+    if (dateError) return res.status(400).json({ message: dateError });
+
     if (teamId) {
       const team = await prisma.team.findUnique({
         where: { id: teamId },
@@ -276,8 +363,8 @@ const editTask = async (req, res) => {
     }
 
     const data = {};
-    if (title !== undefined) data.title = title;
-    if (description !== undefined) data.description = description;
+    if (title !== undefined) data.title = title.trim();
+    if (description !== undefined) data.description = typeof description === "string" ? description.trim() || null : null;
     if (priority !== undefined) data.priority = priority;
     if (teamId !== undefined) data.teamId = teamId;
     if (startDate !== undefined) {
@@ -340,10 +427,10 @@ const editTask = async (req, res) => {
       where: { id: taskId },
       include: {
         team: true,
-        createdBy: { select: { id: true, fullName: true, email: true } },
+        createdBy: { select: { id: true, fullName: true, email: true, avatarUrl: true } },
         assignments: {
           include: {
-            user: { select: { id: true, fullName: true, email: true } },
+            user: { select: { id: true, fullName: true, email: true, avatarUrl: true } },
           },
         },
       },
@@ -358,6 +445,9 @@ const editTask = async (req, res) => {
       task: updatedTask,
     });
   } catch (error) {
+    if (error.message === "One or more assignees are not members of this team") {
+      return res.status(400).json({ message: error.message });
+    }
     return res.status(500).json({
       message: "Task update failed",
       error: error.message,
@@ -400,11 +490,9 @@ const assignTask = async (req, res) => {
     const { userId } = req.body;
     const assignedById = req.user?.id;
 
-    if (!userId || !assignedById) {
-      return res.status(400).json({
-        message: "User ID and authenticated user are required",
-      });
-    }
+    const validationError =
+      validateAllowedKeys(req.body, ["userId"]) || validateId(userId, "User ID");
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const task = await prisma.task.findUnique({
       where: { id: taskId },
@@ -424,6 +512,13 @@ const assignTask = async (req, res) => {
       return res.status(400).json({
         message: "User is not a member of this team",
       });
+    }
+
+    const existingAssignment = await prisma.taskAssignment.findUnique({
+      where: { taskId_userId: { taskId, userId } },
+    });
+    if (existingAssignment) {
+      return res.status(409).json({ message: "User is already assigned to this task" });
     }
 
     const assignment = await prisma.taskAssignment.create({
@@ -474,35 +569,68 @@ const unassignTask = async (req, res) => {
 const updateTaskStatus = async (req, res) => {
   try {
     const { taskId } = req.params;
-    const { status } = req.body;
-
-    const allowedStatuses = [
-      "TODO",
-      "IN_PROGRESS",
-      "IN_REVIEW",
-      "COMPLETED",
-      "BLOCKED",
-    ];
-
-    if (!allowedStatuses.includes(status)) {
+    const { status, blockerDescription } = req.body || {};
+    const allowedKeysError = validateAllowedKeys(req.body, ["status", "blockerDescription"]);
+    if (allowedKeysError) return res.status(400).json({ message: allowedKeysError });
+    const validationError = validateTaskStatusChange(status, blockerDescription);
+    if (validationError) {
       return res.status(400).json({
-        message: "Invalid task status",
-        allowedStatuses,
+        message: validationError,
       });
     }
 
     const task = await prisma.task.findUnique({
       where: { id: taskId },
+      include: {
+        team: { select: { managerId: true } },
+        assignments: { select: { userId: true } },
+      },
     });
 
     if (!task) {
       return res.status(404).json({ message: "Task not found" });
     }
 
+    const isAdmin = req.user.role === "ADMIN";
+    const isTeamManager =
+      req.user.role === "MANAGER" && task.team.managerId === req.user.id;
+    const isAssigned = task.assignments.some(
+      (assignment) => assignment.userId === req.user.id,
+    );
+    const hasTaskAccess =
+      isAdmin ||
+      (req.user.role === "MANAGER" ? isTeamManager : isAssigned);
+    if (!hasTaskAccess) {
+      return res.status(403).json({ message: "You cannot update this task" });
+    }
+
+    if (
+      req.user.role === "EMPLOYEE" &&
+      ["IN_REVIEW", "COMPLETED"].includes(status)
+    ) {
+      return res.status(403).json({
+        message: "Submit the task for review instead of changing it to this status",
+      });
+    }
+    if (task.status === "BLOCKED" && status !== "BLOCKED") {
+      return res.status(400).json({
+        message: "Record a blocker resolution before changing this task's status",
+      });
+    }
+
+    const isNewBlock = status === "BLOCKED" && task.status !== "BLOCKED";
     const updatedTask = await prisma.task.update({
       where: { id: taskId },
       data: {
         status,
+        ...(status === "BLOCKED"
+          ? {
+              blockerDescription: blockerDescription.trim(),
+              blockerResolution: null,
+              blockedAt: isNewBlock ? new Date() : task.blockedAt,
+              blockerResolvedAt: null,
+            }
+          : {}),
         ...(status === "COMPLETED"
           ? { completedAt: new Date() }
           : { completedAt: null }),
@@ -517,32 +645,27 @@ const updateTaskStatus = async (req, res) => {
       action: "UPDATED_TASK_STATUS",
       entityType: "Task",
       entityId: taskId,
-      metadata: { status },
+      metadata: {
+        status,
+        ...(status === "BLOCKED" ? { blockerDescription: blockerDescription.trim() } : {}),
+      },
     });
 
-    const notif = await prisma.notification.create({
-      data: {
-        userId: task.createdById,
-        type: "TASK_UPDATED",
-        title: "Task Status Updated",
-        body: `"${task.title}" is now ${status.replaceAll("_", " ")}`,
+    await notifyTaskUsers(
+      req,
+      task,
+      getTaskNotificationRecipients(task),
+      {
+        title: status === "BLOCKED" ? "Task Blocked" : "Task Status Updated",
+        body:
+          status === "BLOCKED"
+            ? `"${task.title}" is blocked: ${blockerDescription.trim()}`
+            : `"${task.title}" is now ${status.replaceAll("_", " ")}`,
         data: { taskId, status },
       },
-    }).catch((err) => {
-      console.error("Notification error:", err.message);
-      return null;
-    });
-
-    const io = req.app.get("io");
-    if (io && notif) {
-      io.to(`user:${task.createdById}`).emit("notification:new", notif);
-    }
-
-    await cacheDel(
-      KEYS.task(taskId),
-      KEYS.notificationsUnread(task.createdById),
-      KEYS.notifications(task.createdById)
     );
+
+    await cacheDel(KEYS.task(taskId));
     await cacheDelPattern("tasks:*");
     await cacheDelPattern("dashboard:*");
 
@@ -555,6 +678,83 @@ const updateTaskStatus = async (req, res) => {
       message: "Task status update failed",
       error: error.message,
     });
+  }
+};
+
+const updateTaskBlocker = async (req, res) => {
+  try {
+    const { taskId } = req.params;
+    const { action, resolution } = req.body || {};
+    const allowedKeysError = validateAllowedKeys(req.body, ["action", "resolution"]);
+    if (allowedKeysError) return res.status(400).json({ message: allowedKeysError });
+    const task = await prisma.task.findUnique({
+      where: { id: taskId },
+      include: {
+        team: { select: { managerId: true } },
+        assignments: { select: { userId: true } },
+      },
+    });
+
+    if (!task) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+
+    const isAdmin = req.user.role === "ADMIN";
+    const isTeamManager =
+      req.user.role === "MANAGER" && task.team.managerId === req.user.id;
+    if (action !== "resolve") {
+      return res.status(400).json({ message: "Action must be resolve" });
+    }
+    if (!isAdmin && !isTeamManager) {
+      return res.status(403).json({ message: "Only this team's manager or an admin can resolve blockers" });
+    }
+    if (task.status !== "BLOCKED") {
+      return res.status(400).json({ message: "This task is not blocked" });
+    }
+    if (typeof resolution !== "string" || !resolution.trim()) {
+      return res.status(400).json({ message: "Describe how the blocker was resolved" });
+    }
+    if (resolution.length > 1000 || resolution.trim().length > 1000) {
+      return res.status(400).json({ message: "Resolution must be 1000 characters or fewer" });
+    }
+
+    const updatedTask = await prisma.task.update({
+      where: { id: taskId },
+      data: {
+        status: "IN_PROGRESS",
+        blockerResolution: resolution.trim(),
+        blockerResolvedAt: new Date(),
+        completedAt: null,
+      },
+    });
+    await logActivity({
+      actorId: req.user.id,
+      action: "RESOLVED_TASK_BLOCKER",
+      entityType: "Task",
+      entityId: taskId,
+      metadata: { resolution: resolution.trim() },
+    });
+    await notifyTaskUsers(
+      req,
+      task,
+      getTaskNotificationRecipients(task),
+      {
+        title: "Task Unblocked",
+        body: `"${task.title}" is unblocked and back in progress`,
+        data: { taskId, status: "IN_PROGRESS" },
+      },
+    );
+    await cacheDel(KEYS.task(taskId));
+    await cacheDelPattern("tasks:*");
+    await cacheDelPattern("dashboard:*");
+
+    return res.status(200).json({
+      message: "Blocker resolved and task moved back to in progress",
+      task: updatedTask,
+    });
+  } catch (error) {
+    console.error("Task blocker resolution error:", error);
+    return res.status(500).json({ message: "Failed to resolve task blocker" });
   }
 };
 
@@ -662,9 +862,13 @@ const reviewTask = async (req, res) => {
 
     const allowedReviews = ["APPROVED", "CHANGES_REQUESTED"];
 
-    if (!allowedReviews.includes(reviewStatus)) {
+    const inputError =
+      validateAllowedKeys(req.body, ["reviewStatus", "reviewNote"]) ||
+      validateEnum(reviewStatus, "Review status", allowedReviews) ||
+      validateString(reviewNote, "Review note", { maxLength: 2000 });
+    if (inputError) {
       return res.status(400).json({
-        message: "Invalid review status",
+        message: inputError,
         allowedStatuses: allowedReviews,
       });
     }
@@ -687,7 +891,7 @@ const reviewTask = async (req, res) => {
       where: { id: taskId },
       data: {
         reviewStatus,
-        reviewNote: reviewNote || null,
+        reviewNote: reviewNote?.trim() || null,
         reviewedAt: new Date(),
         reviewedById,
         ...(reviewStatus === "APPROVED"
@@ -701,7 +905,7 @@ const reviewTask = async (req, res) => {
       action: "REVIEWED_TASK",
       entityType: "Task",
       entityId: taskId,
-      metadata: { reviewStatus, reviewNote },
+      metadata: { reviewStatus, reviewNote: reviewNote?.trim() || null },
     });
 
     const assignments = await prisma.taskAssignment.findMany({
@@ -799,9 +1003,14 @@ const addComment = async (req, res) => {
     const { content } = req.body;
     const authorId = req.user.id;
 
-    if (!content || !content.trim()) {
-      return res.status(400).json({ message: "Comment content is required" });
-    }
+    const validationError =
+      validateAllowedKeys(req.body, ["content"]) ||
+      validateString(content, "Comment", {
+        required: true,
+        minLength: 1,
+        maxLength: 5000,
+      });
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const task = await prisma.task.findUnique({ where: { id: taskId } });
     if (!task) {
@@ -896,6 +1105,11 @@ const uploadAttachment = async (req, res) => {
   try {
     const { taskId } = req.params;
     const uploadedById = req.user.id;
+    const bodyError = validateAllowedKeys(req.body, []);
+    if (bodyError) {
+      if (req.file) fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ message: bodyError });
+    }
 
     const task = await prisma.task.findUnique({ where: { id: taskId } });
     if (!task) {
@@ -908,6 +1122,21 @@ const uploadAttachment = async (req, res) => {
       return res.status(400).json({ message: "No file uploaded" });
     }
 
+    const fileName = path.basename(req.file.originalname.replace(/\\/g, "/")).trim();
+    if (
+      !fileName ||
+      fileName.length > 255 ||
+      /[\u0000-\u001f\u007f]/.test(fileName)
+    ) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ message: "File name must be 1 to 255 valid characters" });
+    }
+    const fileContent = await fs.promises.readFile(req.file.path);
+    if (!isValidAttachmentContent(fileContent, req.file.mimetype)) {
+      await fs.promises.unlink(req.file.path);
+      return res.status(400).json({ message: "Uploaded file content does not match its file type" });
+    }
+
     const BASE_URL = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
     const fileUrl = `${BASE_URL}/uploads/${req.file.filename}`;
 
@@ -915,7 +1144,7 @@ const uploadAttachment = async (req, res) => {
       data: {
         taskId,
         uploadedById,
-        fileName: req.file.originalname,
+        fileName,
         fileUrl,
         mimeType: req.file.mimetype,
         fileSize: req.file.size,
@@ -974,6 +1203,7 @@ module.exports = {
   assignTask,
   unassignTask,
   updateTaskStatus,
+  updateTaskBlocker,
   reviewTask,
   submitTaskForReview,
   getComments,

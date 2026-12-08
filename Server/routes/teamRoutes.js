@@ -12,6 +12,10 @@ const {
 } = require("../controllers/teamController.js");
 const allowRoles = require("../middleware/roleMiddleware.js");
 const authMiddleware = require("../middleware/authMiddleware.js");
+const { validateIdParam } = require("../utils/inputValidation");
+
+router.param("teamId", validateIdParam);
+router.param("userId", validateIdParam);
 
 router.post("/", authMiddleware, allowRoles("ADMIN"), createTeam);
 router.get("/", authMiddleware, allowRoles("ADMIN", "MANAGER", "EMPLOYEE"), getTeams);

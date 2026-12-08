@@ -6,6 +6,7 @@ import {
   ListTodo, Eye,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/useToast";
 import taskService from "../services/taskService";
 import TaskModal from "../components/tasks/TaskModal.jsx";
 import TaskDetailModal from "../components/tasks/TaskDetailModal.jsx";
@@ -32,6 +33,7 @@ const fmt = (d) =>
 
 export default function Tasks() {
   const { user } = useAuth();
+  const toast = useToast();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -51,9 +53,9 @@ export default function Tasks() {
 
   const fetchTasks = useCallback(async () => {
     try {
-      setLoading(true); setError("");
       const res = await taskService.getTasks();
       const list = Array.isArray(res) ? res : Array.isArray(res?.tasks) ? res.tasks : [];
+      setError("");
       setTasks(list);
     } catch (err) {
       setError(err.response?.data?.message || err.message || "Failed to load tasks");
@@ -85,8 +87,9 @@ export default function Tasks() {
         ? await taskService.updateTask(selectedTask.id, payload)
         : await taskService.createTask(payload);
       await fetchTasks(); setModalOpen(false); setSelectedTask(null);
+      toast.success(selectedTask ? "Task updated" : "Task created");
       return true;
-    } catch (err) { throw err; }
+    }
     finally { setSubmitting(false); }
   };
 
@@ -96,16 +99,23 @@ export default function Tasks() {
       setDeletingId(task.id);
       await taskService.deleteTask(task.id);
       setTasks(p => p.filter(t => t.id !== task.id));
-    } catch (err) { window.alert(err.response?.data?.message || "Failed to delete"); }
+      toast.success("Task deleted");
+    } catch (err) { toast.error(err.response?.data?.message || "Failed to delete"); }
     finally { setDeletingId(null); }
   };
 
   const handleStatusChange = async (taskId, status) => {
+    const blockerDescription = status === "BLOCKED"
+      ? window.prompt("What is blocking this task?")
+      : undefined;
+    if (status === "BLOCKED" && !blockerDescription?.trim()) return;
+
     try {
       setUpdatingStatus(taskId);
-      await taskService.updateTaskStatus(taskId, status);
+      await taskService.updateTaskStatus(taskId, status, blockerDescription);
       await fetchTasks();
-    } catch (err) { window.alert(err.response?.data?.message || "Failed"); }
+      toast.success("Task status updated");
+    } catch (err) { toast.error(err.response?.data?.message || "Failed"); }
     finally { setUpdatingStatus(null); }
   };
 
@@ -154,7 +164,7 @@ export default function Tasks() {
         <div className="flex items-center gap-2 flex-1 min-w-0 px-3 py-2 rounded-xl bg-surface-2 filter-search"
           style={{ border: "1px solid var(--border)" }}>
           <Search size={15} className="text-muted flex-shrink-0" />
-          <input className="flex-1 bg-transparent outline-none text-sm text-token"
+          <input className="flex-1 bg-transparent outline-none text-sm text-token" maxLength={200}
             placeholder="Search tasks or teams…" value={search}
             onChange={e => setSearch(e.target.value)} />
         </div>
@@ -173,7 +183,7 @@ export default function Tasks() {
           <option value="HIGH">High</option>
           <option value="URGENT">Urgent</option>
         </select>
-        <button className="btn-icon" onClick={fetchTasks} title="Refresh">
+        <button className="btn-icon" onClick={() => { setLoading(true); fetchTasks(); }} title="Refresh">
           <RefreshCw size={16} />
         </button>
       </div>
@@ -282,18 +292,25 @@ export default function Tasks() {
 
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted">Update Status</span>
-                      <select
-                        className="field py-1 px-2 text-[11px] w-auto"
-                        value={task.status}
-                        onChange={e => handleStatusChange(task.id, e.target.value)}
-                        disabled={updatingStatus === task.id}
-                      >
-                        <option value="TODO">To Do</option>
-                        <option value="IN_PROGRESS">In Progress</option>
-                        <option value="IN_REVIEW">In Review</option>
-                        <option value="COMPLETED">Completed</option>
-                        <option value="BLOCKED">Blocked</option>
-                      </select>
+                      {(task.status !== "BLOCKED" && (canManage || (
+                        task.assignments?.some(a => a.user?.id === user?.id || a.userId === user?.id) &&
+                        !["IN_REVIEW", "COMPLETED"].includes(task.status)
+                      ))) ? (
+                        <select
+                          className="field py-1 px-2 text-[11px] w-auto"
+                          value={task.status}
+                          onChange={e => handleStatusChange(task.id, e.target.value)}
+                          disabled={updatingStatus === task.id}
+                        >
+                          <option value="TODO">To Do</option>
+                          <option value="IN_PROGRESS">In Progress</option>
+                          <option value="IN_REVIEW" disabled={!canManage}>In Review</option>
+                          <option value="COMPLETED" disabled={!canManage}>Completed</option>
+                          <option value="BLOCKED">Blocked</option>
+                        </select>
+                      ) : (
+                        <strong className="text-token">{task.status?.replaceAll("_", " ")}</strong>
+                      )}
                     </div>
                   </div>
 

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
-import { Settings as SettingsIcon, Activity, RefreshCw, Save, Pencil } from "lucide-react";
+import { Settings as SettingsIcon, Activity, RefreshCw, Save, Pencil, UserRound } from "lucide-react";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
+import MyProfile from "../components/MyProfile";
 
 const fmtTime = (d) =>
     new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -14,18 +15,18 @@ export default function Settings() {
     const [logs, setLogs] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [tab, setTab] = useState(isAdmin ? "settings" : "activity");
+    const [tab, setTab] = useState("profile");
     const [editingKey, setEditingKey] = useState(null);
     const [editValue, setEditValue] = useState("");
     const [saving, setSaving] = useState(false);
 
     const load = useCallback(async () => {
         try {
-            setLoading(true); setError("");
             const reqs = isAdmin
                 ? [api.get("/settings"), api.get("/settings/activity-logs")]
                 : [api.get("/settings/activity-logs")];
             const results = await Promise.all(reqs);
+            setError("");
             if (isAdmin) { setSettings(results[0].data.settings || []); setLogs(results[1].data.logs || []); }
             else { setLogs(results[0].data.logs || []); }
         } catch (err) { setError(err.response?.data?.message || "Failed to load"); }
@@ -37,10 +38,10 @@ export default function Settings() {
     const saveSetting = async (key) => {
         try {
             setSaving(true);
-            await api.patch(`/settings/${key}`, { value: editValue });
-            setSettings(p => p.map(s => s.key === key ? { ...s, value: editValue } : s));
+            const res = await api.patch(`/settings/${encodeURIComponent(key)}`, { value: editValue });
+            setSettings(p => p.map(s => s.key === key ? res.data.setting : s));
             setEditingKey(null);
-        } catch (err) { window.alert(err.response?.data?.message || "Failed to save"); }
+        } catch (err) { setError(err.response?.data?.message || "Failed to save"); }
         finally { setSaving(false); }
     };
 
@@ -55,6 +56,10 @@ export default function Settings() {
 
             {}
             <div className="flex gap-2">
+                <button className={tab === "profile" ? "btn-primary text-xs" : "btn-secondary text-xs"}
+                    onClick={() => setTab("profile")}>
+                    <UserRound size={14} /> My Profile
+                </button>
                 {isAdmin && (
                     <button className={tab === "settings" ? "btn-primary text-xs" : "btn-secondary text-xs"}
                         onClick={() => setTab("settings")}>
@@ -72,6 +77,8 @@ export default function Settings() {
                     <RefreshCw size={26} className="spin" style={{ color: "var(--accent)" }} />
                     <p className="text-sm">Loading…</p>
                 </div>
+            ) : tab === "profile" ? (
+                <MyProfile />
             ) : tab === "settings" && isAdmin ? (
                 <div className="card">
                     <div className="p-5 pb-4">
@@ -101,7 +108,16 @@ export default function Settings() {
                                             </td>
                                             <td className="px-4 py-3 text-xs" style={{ borderBottom: "1px solid var(--border)" }}>
                                                 {editingKey === s.key ? (
-                                                    <input className="field text-xs py-1" value={editValue} onChange={e => setEditValue(e.target.value)} />
+                                                    s.key === "task_reminders_enabled" ? (
+                                                        <select className="field text-xs py-1" value={editValue}
+                                                            onChange={e => setEditValue(e.target.value)}>
+                                                            <option value="true">Enabled</option>
+                                                            <option value="false">Disabled</option>
+                                                        </select>
+                                                    ) : (
+                                                        <input className="field text-xs py-1" type="number" min={1} max={168} step={1}
+                                                            value={editValue} onChange={e => setEditValue(e.target.value)} required />
+                                                    )
                                                 ) : (
                                                     <span className="text-token">{JSON.stringify(s.value)}</span>
                                                 )}

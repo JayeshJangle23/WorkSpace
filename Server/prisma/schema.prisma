@@ -120,22 +120,26 @@ model TeamMember {
 }
 
 model Task {
-  id           String           @id @default(cuid())
-  title        String
-  description  String?
-  status       TaskStatus       @default(TODO)
-  priority     TaskPriority     @default(MEDIUM)
-  reviewStatus TaskReviewStatus @default(NOT_SUBMITTED)
-  startDate    DateTime?
-  dueDate      DateTime?
-  completedAt  DateTime?
-  reviewedAt   DateTime?
-  reviewNote   String?
-  teamId       String
-  createdById  String
-  reviewedById String?
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  id                 String           @id @default(cuid())
+  title              String
+  description        String?
+  status             TaskStatus       @default(TODO)
+  priority           TaskPriority     @default(MEDIUM)
+  reviewStatus       TaskReviewStatus @default(NOT_SUBMITTED)
+  startDate          DateTime?
+  dueDate            DateTime?
+  completedAt        DateTime?
+  reviewedAt         DateTime?
+  reviewNote         String?
+  blockerDescription String?
+  blockerResolution  String?
+  blockedAt          DateTime?
+  blockerResolvedAt  DateTime?
+  teamId             String
+  createdById        String
+  reviewedById       String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
   team        Team             @relation(fields: [teamId], references: [id], onDelete: Restrict)
   createdBy   User             @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
@@ -266,6 +270,7 @@ model Notification {
   isRead    Boolean          @default(false)
   readAt    DateTime?
   createdAt DateTime         @default(now())
+  dedupeKey String?          @unique
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -1,19 +1,44 @@
 const prisma = require("../config/db");
 const socketAuth = require("../middleware/socketAuth");
-const { redis } = require("../config/redis");
+const { redis, isRedisReady, cacheDel, KEYS } = require("../config/redis");
+const { createLocalSocketPresence } = require("../utils/localSocketPresence");
+const {
+  isPlainObject,
+  validateAllowedKeys,
+  validateId,
+  validateString,
+} = require("../utils/inputValidation");
 
 const onlineKey = (userId) => `online:sockets:${userId}`;
 const ONLINE_TTL = 24 * 60 * 60; 
+const localPresence = createLocalSocketPresence();
 
 const addSocket = async (userId, socketId) => {
-  await redis.sadd(onlineKey(userId), socketId);
-  await redis.expire(onlineKey(userId), ONLINE_TTL);
-  return redis.scard(onlineKey(userId));
+  if (isRedisReady()) {
+    try {
+      await redis.sadd(onlineKey(userId), socketId);
+      await redis.expire(onlineKey(userId), ONLINE_TTL);
+      return await redis.scard(onlineKey(userId));
+    } catch (error) {
+      console.warn("Redis presence unavailable; using local presence:", error.message);
+    }
+  }
+  return localPresence.add(userId, socketId);
 };
 
 const removeSocket = async (userId, socketId) => {
-  await redis.srem(onlineKey(userId), socketId);
-  return redis.scard(onlineKey(userId));
+  if (localPresence.contains(userId, socketId)) {
+    return localPresence.remove(userId, socketId);
+  }
+  if (isRedisReady()) {
+    try {
+      await redis.srem(onlineKey(userId), socketId);
+      return await redis.scard(onlineKey(userId));
+    } catch (error) {
+      console.warn("Redis presence unavailable; using local presence:", error.message);
+    }
+  }
+  return localPresence.remove(userId, socketId);
 };
 
 module.exports = (io) => {
@@ -24,7 +49,12 @@ module.exports = (io) => {
 
     socket.join(`user:${userId}`);
 
-    const socketCount = await addSocket(userId, socket.id);
+    let socketCount = 0;
+    try {
+      socketCount = await addSocket(userId, socket.id);
+    } catch (error) {
+      console.error("Socket presence tracking failed:", error);
+    }
 
     if (socketCount === 1) {
       socket.broadcast.emit("user:online", { userId });
@@ -37,14 +67,16 @@ module.exports = (io) => {
         .catch(() => {});
     }
 
-    socket.on("conversation:join", async ({ conversationId }, callback) => {
+    socket.on("conversation:join", async (payload, callback) => {
       try {
-        if (!conversationId) {
-          return callback?.({
-            success: false,
-            message: "Conversation ID required",
-          });
+        const validationError = !isPlainObject(payload)
+          ? "Invalid request"
+          : validateAllowedKeys(payload, ["conversationId"]) ||
+            validateId(payload.conversationId, "Conversation ID");
+        if (validationError) {
+          return callback?.({ success: false, message: validationError });
         }
+        const { conversationId } = payload;
         const member = await prisma.conversationMember.findUnique({
           where: {
             conversationId_userId: { conversationId, userId },
@@ -63,22 +95,34 @@ module.exports = (io) => {
       }
     });
 
-    socket.on("conversation:leave", async ({ conversationId }) => {
-      if (!conversationId) return;
-      await socket.leave(`conversation:${conversationId}`);
+    socket.on("conversation:leave", async (payload) => {
+      if (
+        !isPlainObject(payload) ||
+        validateAllowedKeys(payload, ["conversationId"]) ||
+        validateId(payload.conversationId, "Conversation ID")
+      ) return;
+      try {
+        await socket.leave(`conversation:${payload.conversationId}`);
+      } catch (error) {
+        console.error("Could not leave conversation room:", error.message);
+      }
     });
 
     socket.on("message:send", async (payload, callback) => {
       try {
-        const { conversationId, content } = payload || {};
-        if (
-          typeof conversationId !== "string" ||
-          typeof content !== "string" ||
-          !content.trim() ||
-          content.length > 5000
-        ) {
-          return callback?.({ success: false, message: "Invalid message" });
+        const validationError = !isPlainObject(payload)
+          ? "Invalid request"
+          : validateAllowedKeys(payload, ["conversationId", "content"]) ||
+            validateId(payload.conversationId, "Conversation ID") ||
+            validateString(payload.content, "Message", {
+              required: true,
+              minLength: 1,
+              maxLength: 5000,
+            });
+        if (validationError) {
+          return callback?.({ success: false, message: validationError });
         }
+        const { conversationId, content } = payload;
 
         const conversation = await prisma.conversation.findFirst({
           where: {
@@ -128,6 +172,8 @@ module.exports = (io) => {
           return created;
         });
 
+        await cacheDel(KEYS.conversationMessages(conversationId));
+
         io.to(`conversation:${conversationId}`).emit("message:new", {
           ...message,
           conversationId,
@@ -154,30 +200,56 @@ module.exports = (io) => {
       }
     });
 
-    socket.on("typing:start", async ({ conversationId }) => {
-      if (!conversationId) return;
-      const member = await prisma.conversationMember.findUnique({
-        where: { conversationId_userId: { conversationId, userId } },
-      });
-      if (!member) return;
-      socket
-        .to(`conversation:${conversationId}`)
-        .emit("typing:start", { conversationId, userId });
-    });
-
-    socket.on("typing:stop", async ({ conversationId }) => {
-      if (!conversationId) return;
-      const member = await prisma.conversationMember.findUnique({
-        where: { conversationId_userId: { conversationId, userId } },
-      });
-      if (!member) return;
-      socket
-        .to(`conversation:${conversationId}`)
-        .emit("typing:stop", { conversationId, userId });
-    });
-
-    socket.on("message:read", async ({ conversationId }, callback) => {
+    socket.on("typing:start", async (payload) => {
+      if (
+        !isPlainObject(payload) ||
+        validateAllowedKeys(payload, ["conversationId"]) ||
+        validateId(payload.conversationId, "Conversation ID")
+      ) return;
       try {
+        const { conversationId } = payload;
+        const member = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId, userId } },
+        });
+        if (!member) return;
+        socket
+          .to(`conversation:${conversationId}`)
+          .emit("typing:start", { conversationId, userId });
+      } catch (error) {
+        console.error("Typing notification failed:", error.message);
+      }
+    });
+
+    socket.on("typing:stop", async (payload) => {
+      if (
+        !isPlainObject(payload) ||
+        validateAllowedKeys(payload, ["conversationId"]) ||
+        validateId(payload.conversationId, "Conversation ID")
+      ) return;
+      try {
+        const { conversationId } = payload;
+        const member = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId, userId } },
+        });
+        if (!member) return;
+        socket
+          .to(`conversation:${conversationId}`)
+          .emit("typing:stop", { conversationId, userId });
+      } catch (error) {
+        console.error("Typing notification failed:", error.message);
+      }
+    });
+
+    socket.on("message:read", async (payload, callback) => {
+      try {
+        const validationError = !isPlainObject(payload)
+          ? "Invalid request"
+          : validateAllowedKeys(payload, ["conversationId"]) ||
+            validateId(payload.conversationId, "Conversation ID");
+        if (validationError) {
+          return callback?.({ success: false, message: validationError });
+        }
+        const { conversationId } = payload;
         const member = await prisma.conversationMember.findUnique({
           where: { conversationId_userId: { conversationId, userId } },
         });
@@ -209,6 +281,8 @@ module.exports = (io) => {
             });
           }
         });
+
+        await cacheDel(KEYS.conversationMessages(conversationId));
 
         io.to(`conversation:${conversationId}`).emit("message:read", {
           conversationId,

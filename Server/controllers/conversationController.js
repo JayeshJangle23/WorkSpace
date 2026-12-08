@@ -1,5 +1,17 @@
 const prisma = require("../config/db");
-const { cacheDel, cacheDelPattern } = require("../config/redis");
+const {
+  cacheGet,
+  cacheSet,
+  cacheDel,
+  TTL,
+  KEYS,
+} = require("../config/redis");
+const {
+  validateAllowedKeys,
+  validateId,
+  validateIdArray,
+  validateString,
+} = require("../utils/inputValidation");
 
 const getConversations = async (req, res) => {
   try {
@@ -26,7 +38,7 @@ const getConversations = async (req, res) => {
           orderBy: { createdAt: "desc" },
           take: 1,
           include: {
-            sender: { select: { id: true, fullName: true } },
+            sender: { select: { id: true, fullName: true, avatarUrl: true } },
           },
         },
         team: { select: { id: true, name: true } },
@@ -88,14 +100,23 @@ const createDirectConversation = async (req, res) => {
     const { targetUserId } = req.body;
     const userId = req.user.id;
 
-    if (!targetUserId) {
-      return res.status(400).json({ message: "Target user ID is required" });
-    }
+    const validationError =
+      validateAllowedKeys(req.body, ["targetUserId"]) ||
+      validateId(targetUserId, "Target user ID");
+    if (validationError) return res.status(400).json({ message: validationError });
 
     if (targetUserId === userId) {
       return res
         .status(400)
         .json({ message: "Cannot create conversation with yourself" });
+    }
+
+    const targetUser = await prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, isActive: true },
+    });
+    if (!targetUser || !targetUser.isActive) {
+      return res.status(404).json({ message: "Active user not found" });
     }
 
     const existing = await prisma.conversation.findFirst({
@@ -178,17 +199,29 @@ const createGroupConversation = async (req, res) => {
     const { name, memberIds } = req.body;
     const userId = req.user.id;
 
-    if (!name || !name.trim()) {
-      return res.status(400).json({ message: "Group name is required" });
-    }
-
-    if (!memberIds || memberIds.length === 0) {
-      return res
-        .status(400)
-        .json({ message: "At least one member is required" });
-    }
+    const validationError =
+      validateAllowedKeys(req.body, ["name", "memberIds"]) ||
+      validateString(name, "Group name", {
+        required: true,
+        minLength: 1,
+        maxLength: 80,
+      }) ||
+      validateIdArray(memberIds, "Members", { required: true, maxLength: 49 }) ||
+      (Array.isArray(memberIds) && memberIds.length === 0
+        ? "Select at least one other member"
+        : Array.isArray(memberIds) && memberIds.includes(userId)
+          ? "You are added to the group automatically"
+        : null);
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const allMemberIds = [...new Set([userId, ...memberIds])];
+    const activeMembers = await prisma.user.findMany({
+      where: { id: { in: allMemberIds }, isActive: true },
+      select: { id: true },
+    });
+    if (activeMembers.length !== allMemberIds.length) {
+      return res.status(400).json({ message: "All group members must be active users" });
+    }
 
     const conversation = await prisma.conversation.create({
       data: {
@@ -226,6 +259,15 @@ const updateGroupConversation = async (req, res) => {
   try {
     const { conversationId } = req.params;
     const { name } = req.body;
+    const validationError =
+      validateAllowedKeys(req.body, ["name"]) ||
+      (Object.keys(req.body).length === 0 ? "Group name is required" : null) ||
+      validateString(name, "Group name", {
+        required: true,
+        minLength: 1,
+        maxLength: 80,
+      });
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
@@ -242,7 +284,7 @@ const updateGroupConversation = async (req, res) => {
     }
 
     const data = {};
-    if (name !== undefined) data.title = name;
+    data.title = name.trim();
 
     const updated = await prisma.conversation.update({
       where: { id: conversationId },
@@ -308,6 +350,8 @@ const deleteGroupConversation = async (req, res) => {
       await tx.conversation.delete({ where: { id: conversationId } });
     });
 
+    await cacheDel(KEYS.conversationMessages(conversationId));
+
     return res.status(200).json({ message: "Group deleted successfully" });
   } catch (error) {
     return res
@@ -321,9 +365,9 @@ const addGroupMember = async (req, res) => {
     const { conversationId } = req.params;
     const { userId } = req.body;
 
-    if (!userId) {
-      return res.status(400).json({ message: "User ID is required" });
-    }
+    const validationError =
+      validateAllowedKeys(req.body, ["userId"]) || validateId(userId, "User ID");
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
@@ -350,6 +394,13 @@ const addGroupMember = async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user || !user.isActive) {
       return res.status(404).json({ message: "User not found or inactive" });
+    }
+
+    const memberCount = await prisma.conversationMember.count({
+      where: { conversationId },
+    });
+    if (memberCount >= 50) {
+      return res.status(400).json({ message: "Groups are limited to 50 members" });
     }
 
     const member = await prisma.conversationMember.create({
@@ -400,6 +451,8 @@ const removeGroupMember = async (req, res) => {
     await prisma.conversationMember.delete({
       where: { conversationId_userId: { conversationId, userId } },
     });
+
+    await cacheDel(KEYS.conversationMessages(conversationId));
 
     return res.status(200).json({ message: "Member removed" });
   } catch (error) {
@@ -508,6 +561,12 @@ const getMessages = async (req, res) => {
         .json({ message: "You are not a member of this conversation" });
     }
 
+    const cacheKey = KEYS.conversationMessages(conversationId);
+    const cachedMessages = await cacheGet(cacheKey);
+    if (cachedMessages !== null) {
+      return res.status(200).json({ messages: cachedMessages });
+    }
+
     const messages = await prisma.message.findMany({
       where: { conversationId, deletedAt: null },
       include: {
@@ -520,6 +579,8 @@ const getMessages = async (req, res) => {
       },
       orderBy: { createdAt: "asc" },
     });
+
+    await cacheSet(cacheKey, messages, TTL.MESSAGES);
 
     return res.status(200).json({ messages });
   } catch (error) {
@@ -535,9 +596,14 @@ const sendMessage = async (req, res) => {
     const { content } = req.body;
     const senderId = req.user.id;
 
-    if (!content || !content.trim()) {
-      return res.status(400).json({ message: "Message content is required" });
-    }
+    const validationError =
+      validateAllowedKeys(req.body, ["content"]) ||
+      validateString(content, "Message", {
+        required: true,
+        minLength: 1,
+        maxLength: 5000,
+      });
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const member = await prisma.conversationMember.findUnique({
       where: { conversationId_userId: { conversationId, userId: senderId } },
@@ -572,6 +638,8 @@ const sendMessage = async (req, res) => {
         data: { messageId: message.id, userId: senderId },
       })
       .catch(() => {});
+
+    await cacheDel(KEYS.conversationMessages(conversationId));
 
     const otherMembers = await prisma.conversationMember.findMany({
       where: { conversationId, userId: { not: senderId } },
@@ -642,6 +710,8 @@ const markAsRead = async (req, res) => {
       });
     }
 
+    await cacheDel(KEYS.conversationMessages(conversationId));
+
     return res.status(200).json({ message: "Marked as read" });
   } catch (error) {
     return res
@@ -676,6 +746,8 @@ const deleteMessage = async (req, res) => {
       where: { id: messageId },
       data: { deletedAt: new Date() },
     });
+
+    await cacheDel(KEYS.conversationMessages(conversationId));
 
     const io = req.app.get("io");
     if (io) {

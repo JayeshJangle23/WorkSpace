@@ -58,6 +58,7 @@ const getDashboard = async (req, res) => {
             id: true,
             fullName: true,
             email: true,
+            avatarUrl: true,
             role: true,
             isActive: true,
             createdAt: true,
@@ -288,7 +289,9 @@ const getDashboard = async (req, res) => {
             },
             createdBy: {
               select: {
+                id: true,
                 fullName: true,
+                avatarUrl: true,
               },
             },
           },

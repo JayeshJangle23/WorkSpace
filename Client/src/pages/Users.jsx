@@ -3,10 +3,14 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Search, Pencil, Trash2, ShieldCheck, KeyRound, ToggleLeft, ToggleRight } from "lucide-react";
 import api from "../api/axios";
 import Modal from "../components/Modal";
+import Avatar from "../components/Avatar";
+import AvatarEditor from "../components/AvatarEditor";
+import { useToast } from "../context/useToast";
 
-const emptyForm = { fullName: "", email: "", password: "", role: "EMPLOYEE" };
+const emptyForm = { fullName: "", email: "", password: "", role: "EMPLOYEE", avatarUrl: "", avatarFile: null };
 
 export default function Users() {
+  const toast = useToast();
   const [users, setUsers] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState(null);
@@ -21,6 +25,7 @@ export default function Users() {
   const [passwordError, setPasswordError] = useState("");
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
+  const [savingUser, setSavingUser] = useState(false);
 
   const loadUsers = async () => {
     try {
@@ -31,7 +36,7 @@ export default function Users() {
 
   useEffect(() => { loadUsers(); }, [roleFilter]);
 
-  const openCreate = () => { setEditing(null); setForm(emptyForm); setShowModal(true); };
+  const openCreate = () => { setEditing(null); setForm({ ...emptyForm }); setShowModal(true); };
 
   const openEdit = async (id) => {
     try {
@@ -39,30 +44,64 @@ export default function Users() {
       const u = res.data.user;
       if (!u) throw new Error("Not found");
       setEditing(id);
-      setForm({ fullName: u.fullName, email: u.email, password: "", role: u.role, avatarUrl: u.avatarUrl || "" });
+      setForm({ fullName: u.fullName, email: u.email, password: "", role: u.role, avatarUrl: u.avatarUrl || "", avatarFile: null });
       setShowModal(true);
     } catch (err) { setError(err.response?.data?.message || err.message); }
   };
 
   const saveUser = async (e) => {
-    e.preventDefault(); setError("");
+    e.preventDefault();
+    setError("");
+    setSavingUser(true);
+    let userId = editing;
     try {
+      const avatarUrl = form.avatarFile ? undefined : form.avatarUrl;
       if (editing) {
-        await api.patch(`/users/${editing}`, { fullName: form.fullName, email: form.email, avatarUrl: form.avatarUrl });
+        await api.patch(`/users/${editing}`, {
+          fullName: form.fullName,
+          email: form.email,
+          ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+        });
         if (form.role) await api.patch(`/users/${editing}/role`, { role: form.role });
-      } else { await api.post("/users", form); }
+      } else {
+        const response = await api.post("/users", {
+          fullName: form.fullName,
+          email: form.email,
+          password: form.password,
+          role: form.role,
+          ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+        });
+        userId = response.data.user.id;
+      }
+      if (form.avatarFile) {
+        const formData = new FormData();
+        formData.append("avatar", form.avatarFile);
+        await api.post(`/users/${userId}/avatar`, formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+      }
       setShowModal(false); await loadUsers();
-    } catch (err) { setError(err.response?.data?.message || "Unable to save"); }
+      toast.success(editing ? "User updated" : "User created");
+    } catch (err) {
+      if (!editing && userId) {
+        setEditing(userId);
+        await loadUsers();
+        setError(`User created, but the avatar could not be uploaded. Save again to retry. ${err.response?.data?.message || ""}`.trim());
+      } else {
+        setError(err.response?.data?.message || "Unable to save");
+      }
+    }
+    finally { setSavingUser(false); }
   };
 
   const changeRole = async (id, role) => {
-    try { await api.patch(`/users/${id}/role`, { role }); await loadUsers(); }
+    try { await api.patch(`/users/${id}/role`, { role }); await loadUsers(); toast.success("User role updated"); }
     catch (err) { setError(err.response?.data?.message || "Unable to change role"); }
   };
 
   const deleteUser = async (id) => {
     if (!window.confirm("Delete this user?")) return;
-    try { await api.delete(`/users/${id}`); await loadUsers(); }
+    try { await api.delete(`/users/${id}`); await loadUsers(); toast.success("User deleted"); }
     catch (err) { setError(err.response?.data?.message || "Unable to delete"); }
   };
 
@@ -73,6 +112,7 @@ export default function Users() {
       setUsers((prev) =>
         prev.map((u) => (u.id === user.id ? { ...u, isActive: !u.isActive } : u))
       );
+      toast.success(res.data.message || "User status updated");
     } catch (err) {
       setError(err.response?.data?.message || "Unable to toggle status");
     } finally {
@@ -88,7 +128,7 @@ export default function Users() {
       setPasswordLoading(true);
       const res = await api.patch(`/users/${selectedUser.id}/password`, { newPassword });
       setPasswordModal(false); setNewPassword(""); setConfirmPassword("");
-      alert(res.data.message || "Password updated");
+      toast.success(res.data.message || "Password updated");
     } catch (err) { setPasswordError(err.response?.data?.message || "Failed"); }
     finally { setPasswordLoading(false); }
   };
@@ -126,6 +166,7 @@ export default function Users() {
           <input
             className="flex-1 min-w-0 bg-transparent outline-none text-sm text-token"
             placeholder="Search name or email…"
+            maxLength={200}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -171,10 +212,7 @@ export default function Users() {
                     initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -12 }}>
                     <td className="px-4 py-3 text-sm" style={{ borderBottom: "1px solid var(--border)" }}>
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl grid place-items-center font-bold text-xs flex-shrink-0"
-                          style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
-                          {u.fullName?.charAt(0)}
-                        </div>
+                        <Avatar src={u.avatarUrl} name={u.fullName} className="w-8 h-8 text-xs" />
                         <strong className="text-token text-xs">{u.fullName}</strong>
                       </div>
                     </td>
@@ -233,18 +271,18 @@ export default function Users() {
       <Modal open={showModal} onClose={() => setShowModal(false)} title={editing ? "Edit User" : "Create User"}>
         <form className="flex flex-col gap-3 pt-3" onSubmit={saveUser}>
           {[
-            { label: "Full name", key: "fullName", type: "text" },
-            { label: "Email", key: "email", type: "email" },
-          ].map(({ label, key, type }) => (
+            { label: "Full name", key: "fullName", type: "text", maxLength: 120 },
+            { label: "Email", key: "email", type: "email", maxLength: 254 },
+          ].map(({ label, key, type, maxLength }) => (
             <div key={key} className="flex flex-col gap-1.5">
               <label className="text-xs font-bold" style={{ color: "var(--text-2)" }}>{label}</label>
-              <input className="field" type={type} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} required />
+              <input className="field" type={type} maxLength={maxLength} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} required />
             </div>
           ))}
           {!editing && (
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-bold" style={{ color: "var(--text-2)" }}>Password</label>
-              <input className="field" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={8} />
+              <input className="field" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={8} maxLength={128} autoComplete="new-password" />
             </div>
           )}
           <div className="flex flex-col gap-1.5">
@@ -255,11 +293,16 @@ export default function Users() {
               <option value="ADMIN">Admin</option>
             </select>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-bold" style={{ color: "var(--text-2)" }}>Avatar URL</label>
-            <input className="field" type="text" value={form.avatarUrl || ""} onChange={(e) => setForm({ ...form, avatarUrl: e.target.value })} />
-          </div>
-          <button className="btn-primary mt-1" type="submit">{editing ? "Save Changes" : "Create User"}</button>
+          <AvatarEditor
+            name={form.fullName}
+            value={form.avatarUrl}
+            onChange={(avatarUrl) => setForm((current) => ({ ...current, avatarUrl }))}
+            file={form.avatarFile}
+            onFileChange={(avatarFile) => setForm((current) => ({ ...current, avatarFile }))}
+          />
+          <button className="btn-primary mt-1" type="submit" disabled={savingUser}>
+            {savingUser ? "Saving…" : editing ? "Save Changes" : "Create User"}
+          </button>
         </form>
       </Modal>
 
@@ -271,7 +314,7 @@ export default function Users() {
             .map(({ label, val, set }) => (
               <div key={label} className="flex flex-col gap-1.5">
                 <label className="text-xs font-bold" style={{ color: "var(--text-2)" }}>{label}</label>
-                <input className="field" type="password" value={val} onChange={(e) => set(e.target.value)} required minLength={8} />
+                <input className="field" type="password" value={val} onChange={(e) => set(e.target.value)} required minLength={8} maxLength={128} autoComplete="new-password" />
               </div>
             ))}
           {passwordError && <p className="text-xs px-3 py-2 rounded-lg" style={{ color: "var(--danger)", background: "var(--danger-bg)" }}>{passwordError}</p>}

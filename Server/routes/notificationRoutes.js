@@ -8,6 +8,9 @@ const {
   markAllAsRead,
   deleteNotification,
 } = require("../controllers/notificationController.js");
+const { validateIdParam } = require("../utils/inputValidation");
+
+router.param("id", validateIdParam);
 
 router.get("/", authMiddleware, getNotifications);
 router.get("/unread-count", authMiddleware, getUnreadCount);

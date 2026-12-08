@@ -3,7 +3,9 @@ import { motion } from "framer-motion";
 import {
   LayoutDashboard, Users, UsersRound, CheckSquare,ArrowLeft,
   MessageSquare, Bell, Layers, PanelLeftClose, PanelLeft,
+  Settings,
 } from "lucide-react";
+import Avatar from "./Avatar";
 
 const links = [
   { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
@@ -12,6 +14,7 @@ const links = [
   { name: "Tasks", path: "/tasks", icon: CheckSquare },
   { name: "Messages", path: "/messages", icon: MessageSquare },
   { name: "Notifications", path: "/notifications", icon: Bell },
+  { name: "Settings", path: "/settings", icon: Settings },
 ];
 
 export default function Sidebar({ user, collapsed, setCollapsed, onNavClick }) {
@@ -155,12 +158,7 @@ export default function Sidebar({ user, collapsed, setCollapsed, onNavClick }) {
           className="flex items-center gap-3 px-4 py-4 flex-shrink-0"
           style={{ borderTop: "1px solid var(--border)" }}
         >
-          <div
-            className="w-9 h-9 rounded-xl grid place-items-center font-bold text-sm flex-shrink-0"
-            style={{ background: "var(--accent-soft)", color: "var(--accent)", fontFamily: "var(--font-heading)" }}
-          >
-            {user.fullName?.charAt(0)}
-          </div>
+          <Avatar src={user.avatarUrl} name={user.fullName} className="w-9 h-9 text-sm" />
           <div className="min-w-0 flex-1">
             <strong
               className="block truncate text-[13px]"

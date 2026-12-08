@@ -5,7 +5,7 @@ import { Layers, Mail, Lock, ArrowRight } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
-  const { login, user, loading: authLoading } = useAuth();
+  const { login, user, loading: authLoading, authError } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
@@ -69,6 +69,7 @@ export default function Login() {
               <Mail size={16} className="text-muted flex-shrink-0" />
               <input
                 type="email"
+                maxLength={254}
                 placeholder="admin@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -91,6 +92,7 @@ export default function Login() {
               <Lock size={16} className="text-muted flex-shrink-0" />
               <input
                 type="password"
+                maxLength={128}
                 placeholder="Enter password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -104,6 +106,11 @@ export default function Login() {
           {error && (
             <p className="text-sm px-3 py-2.5 rounded-lg" style={{ color: "var(--danger)", background: "var(--danger-bg)" }}>
               {error}
+            </p>
+          )}
+          {authError && !error && (
+            <p className="text-sm px-3 py-2.5 rounded-lg" style={{ color: "var(--danger)", background: "var(--danger-bg)" }}>
+              {authError}
             </p>
           )}
 

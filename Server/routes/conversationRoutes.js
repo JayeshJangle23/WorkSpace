@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware.js");
 const allowRoles = require("../middleware/roleMiddleware.js");
+const { validateIdParam } = require("../utils/inputValidation");
 const {
   getConversations,
   getUsersForChat,
@@ -17,6 +18,11 @@ const {
   markAsRead,
   deleteMessage,
 } = require("../controllers/conversationController.js");
+
+router.param("conversationId", validateIdParam);
+router.param("teamId", validateIdParam);
+router.param("userId", validateIdParam);
+router.param("messageId", validateIdParam);
 
 router.get("/", authMiddleware, getConversations);
 router.get("/users", authMiddleware, getUsersForChat);

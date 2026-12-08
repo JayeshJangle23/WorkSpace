@@ -11,6 +11,8 @@ import { AnimatePresence, motion } from "framer-motion";
 
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
+import { ToastProvider } from "./context/ToastContext";
+import NotificationToastListener from "./context/NotificationToastListener";
 import ProtectedRoute from "./components/ProtectedRoutes.jsx";
 import Sidebar from "./components/Sidebar";
 import Navbar from "./components/Navbar";
@@ -145,14 +147,17 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <SocketProvider>
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
-        </SocketProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    <ToastProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <SocketProvider>
+            <BrowserRouter>
+              <NotificationToastListener />
+              <AppRoutes />
+            </BrowserRouter>
+          </SocketProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </ToastProvider>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import notificationService from "../services/notificationService";
 import { useSocket } from "../context/SocketContext";
+import { useToast } from "../context/useToast";
 
 const iconMap = {
   TASK_ASSIGNED: CheckCircle2,
@@ -43,6 +44,7 @@ export default function Notifications() {
   const [error, setError] = useState("");
   const [actionLoading, setAction] = useState(false);
   const { socket, connected } = useSocket();
+  const toast = useToast();
 
   const fetch = useCallback(async () => {
     try {
@@ -87,8 +89,9 @@ export default function Notifications() {
       setNotifs((p) =>
         p.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
       );
-    } catch {
-      
+      toast.success("Notification marked as read");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to mark notification as read");
     } finally {
       setAction(false);
     }
@@ -99,8 +102,9 @@ export default function Notifications() {
       setAction(true);
       await notificationService.markAllAsRead();
       setNotifs((p) => p.map((n) => ({ ...n, isRead: true })));
-    } catch {
-      
+      toast.success("All notifications marked as read");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to mark notifications as read");
     } finally {
       setAction(false);
     }
@@ -110,8 +114,9 @@ export default function Notifications() {
     try {
       await notificationService.deleteNotification(id);
       setNotifs((p) => p.filter((n) => n.id !== id));
-    } catch {
-      
+      toast.success("Notification deleted");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete notification");
     }
   };
 

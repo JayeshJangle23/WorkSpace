@@ -5,6 +5,8 @@ const api = axios.create({
     import.meta.env.VITE_API_URL ||
     "http://localhost:3000/api",
 
+  timeout: 15000,
+
   headers: {
     "Content-Type": "application/json",
   },
@@ -16,7 +18,8 @@ api.interceptors.response.use(
   (response) => response,
 
   (error) => {
-    if (error.response?.status === 401) {
+    const isAuthCheck = error.config?.url?.replace(/\/+$/, "").endsWith("/auth/me");
+    if (error.response?.status === 401 && !isAuthCheck) {
       
       if (window.location.pathname !== "/login") {
         window.location.assign("/login");

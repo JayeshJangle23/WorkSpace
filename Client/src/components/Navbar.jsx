@@ -2,6 +2,7 @@ import { Menu, X, Sun, Moon, LogOut, Search } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useLocation } from "react-router-dom";
+import Avatar from "./Avatar";
 
 const titles = {
   "/dashboard": "Dashboard",
@@ -54,6 +55,7 @@ export default function Navbar({ onMenuClick, mobileOpen }) {
 
       {}
       <div className="flex items-center gap-2 flex-shrink-0">
+        <Avatar src={user?.avatarUrl} name={user?.fullName} className="w-8 h-8 text-xs" />
         {}
         <div
           className="hidden lg:flex items-center gap-2 px-3 py-2 rounded-xl text-muted text-sm"

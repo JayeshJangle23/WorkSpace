@@ -1,0 +1,11 @@
+WORKSPACE DEMO PROJECT BRIEF
+
+Goal: prepare a clear, low-risk product launch.
+
+Launch checklist:
+- Confirm the launch owner and target date.
+- Complete the test environment access task.
+- Review the final test results with the manager.
+- Share the customer update before launch day.
+
+Use the task comments and team chat to record decisions and blockers.

@@ -15,10 +15,15 @@ import {
 import conversationService from "../services/conversationService";
 import Modal from "../components/Modal";
 import { useSocket } from "../context/SocketContext";
+import { useToast } from "../context/useToast";
+import Avatar from "../components/Avatar";
+
+const MAX_GROUP_MEMBERS = 49;
 
 export default function Messages() {
   const { user } = useAuth();
   const { socket, connected } = useSocket();
+  const toast = useToast();
 
   const [typingUsers, setTypingUsers] = useState([]);
   const typingTimeoutRef = useRef(null);
@@ -63,11 +68,6 @@ export default function Messages() {
     if (conv.type === "TEAM") return "Team Chat";
     if (conv.type === "GROUP") return `${conv.members?.length || 0} members`;
     return "Direct Message";
-  };
-
-  const getConvAvatar = (conv) => {
-    if (conv.type === "TEAM" || conv.type === "GROUP") return null; 
-    return getConvName(conv).charAt(0).toUpperCase();
   };
 
   const fetchConversations = useCallback(async () => {
@@ -321,7 +321,7 @@ export default function Messages() {
       
       setMessages((prev) => prev.filter((m) => m.id !== messageId));
     } catch (err) {
-      window.alert(err.response?.data?.message || "Failed to delete message");
+      toast.error(err.response?.data?.message || "Failed to delete message");
     } finally {
       setDeletingMsgId(null);
     }
@@ -345,7 +345,7 @@ export default function Messages() {
             setSending(false);
 
             if (error || !response?.success) {
-              window.alert(
+              toast.error(
                 response?.message || "Message sending failed. Please retry.",
               );
               return;
@@ -355,7 +355,7 @@ export default function Messages() {
           },
         );
     } catch (err) {
-      window.alert(err.response?.data?.message || "Failed to send");
+      toast.error(err.response?.data?.message || "Failed to send");
     } finally {
       setSending(false);
     }
@@ -390,9 +390,9 @@ export default function Messages() {
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
-    if (!groupName.trim()) return window.alert("Group name required");
+    if (!groupName.trim()) return toast.warning("Group name required");
     if (!selectedMembers.length)
-      return window.alert("Select at least one member");
+      return toast.warning("Select at least one member");
     try {
       setCreatingGroup(true);
       const data = await conversationService.createGroupConversation(
@@ -404,17 +404,25 @@ export default function Messages() {
       setSelectedMembers([]);
       setConversations((prev) => [data.conversation, ...prev]);
       selectConv(data.conversation);
+      toast.success("Group conversation created");
     } catch (err) {
-      window.alert(err.response?.data?.message || "Failed to create group");
+      toast.error(err.response?.data?.message || "Failed to create group");
     } finally {
       setCreatingGroup(false);
     }
   };
 
-  const toggleMember = (id) =>
-    setSelectedMembers((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+  const toggleMember = (id) => {
+    if (selectedMembers.includes(id)) {
+      setSelectedMembers((prev) => prev.filter((memberId) => memberId !== id));
+      return;
+    }
+    if (selectedMembers.length >= MAX_GROUP_MEMBERS) {
+      toast.warning(`A group can include up to ${MAX_GROUP_MEMBERS} other members.`);
+      return;
+    }
+    setSelectedMembers((prev) => [...prev, id]);
+  };
 
   const handleUpdateGroup = async (e) => {
     e.preventDefault();
@@ -428,8 +436,9 @@ export default function Messages() {
       );
       setSelectedConv(data.conversation);
       setGroupModal("");
+      toast.success("Group name updated");
     } catch (err) {
-      window.alert(err.response?.data?.message || "Failed");
+      toast.error(err.response?.data?.message || "Failed");
     }
   };
 
@@ -442,8 +451,9 @@ export default function Messages() {
       setSelectedConv(null);
       setMobileShowChat(false);
       setGroupModal("");
+      toast.success("Group deleted");
     } catch (err) {
-      window.alert(err.response?.data?.message || "Failed");
+      toast.error(err.response?.data?.message || "Failed");
     }
   };
 
@@ -465,8 +475,9 @@ export default function Messages() {
       );
       setAddMemberId("");
       setGroupModal("");
+      toast.success("Member added to group");
     } catch (err) {
-      window.alert(err.response?.data?.message || "Failed");
+      toast.error(err.response?.data?.message || "Failed");
     }
   };
   useEffect(() => {
@@ -485,7 +496,7 @@ export default function Messages() {
         prev.map((c) => (c.id === selectedConv.id ? updated : c)),
       );
     } catch (err) {
-      window.alert(err.response?.data?.message || "Failed");
+      toast.error(err.response?.data?.message || "Failed");
     }
   };
 
@@ -508,16 +519,20 @@ export default function Messages() {
         }}
       >
         {}
-        <div
-          className="w-10 h-10 rounded-xl grid place-items-center flex-shrink-0 font-heading font-bold text-sm"
-          style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
-        >
-          {conv.type === "TEAM" || conv.type === "GROUP" ? (
+        {conv.type === "TEAM" || conv.type === "GROUP" ? (
+          <div
+            className="w-10 h-10 rounded-xl grid place-items-center flex-shrink-0"
+            style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+          >
             <Users size={16} />
-          ) : (
-            getConvAvatar(conv)
-          )}
-        </div>
+          </div>
+        ) : (
+          <Avatar
+            src={conv.members?.find((member) => member.userId !== user?.id)?.user?.avatarUrl}
+            name={getConvName(conv)}
+            className="w-10 h-10 text-sm"
+          />
+        )}
 
         <div className="flex-1 min-w-0">
           <strong className="block text-token text-sm font-heading truncate">
@@ -659,22 +674,23 @@ export default function Messages() {
                     <ArrowLeft size={17} />
                   </button>
 
-                  <div
-                    className="w-9 h-9 rounded-xl grid place-items-center flex-shrink-0"
-                    style={{
-                      background: "var(--accent-soft)",
-                      color: "var(--accent)",
-                    }}
-                  >
-                    {selectedConv.type === "TEAM" ||
-                      selectedConv.type === "GROUP" ? (
+                  {selectedConv.type === "TEAM" || selectedConv.type === "GROUP" ? (
+                    <div
+                      className="w-9 h-9 rounded-xl grid place-items-center flex-shrink-0"
+                      style={{
+                        background: "var(--accent-soft)",
+                        color: "var(--accent)",
+                      }}
+                    >
                       <Users size={16} />
-                    ) : (
-                      <span className="font-heading font-bold text-sm">
-                        {getConvName(selectedConv).charAt(0)}
-                      </span>
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <Avatar
+                      src={selectedConv.members?.find((member) => member.userId !== user?.id)?.user?.avatarUrl}
+                      name={getConvName(selectedConv)}
+                      className="w-9 h-9 text-sm"
+                    />
+                  )}
 
                   <div className="min-w-0">
                     <h3 className="font-heading text-token text-sm font-bold truncate">
@@ -825,9 +841,11 @@ export default function Messages() {
                   className="field flex-1"
                   type="text"
                   placeholder="Type a message…"
+                  maxLength={5000}
                   value={newMessage}
                   onChange={(e) => handleMessageInput(e.target.value)}
                   disabled={sending}
+                  required
                 />
                 <button
                   className="btn-primary px-4 flex-shrink-0"
@@ -895,15 +913,7 @@ export default function Messages() {
                   className="flex items-center gap-3 p-3 rounded-xl text-left w-full hover:bg-surface-2 transition-colors"
                   style={{ border: "1px solid var(--border)" }}
                 >
-                  <div
-                    className="w-9 h-9 rounded-xl grid place-items-center font-bold text-sm flex-shrink-0"
-                    style={{
-                      background: "var(--accent-soft)",
-                      color: "var(--accent)",
-                    }}
-                  >
-                    {u.fullName?.charAt(0)}
-                  </div>
+                  <Avatar src={u.avatarUrl} name={u.fullName} className="w-9 h-9 text-sm" />
                   <div className="min-w-0">
                     <strong className="block text-token text-sm truncate">
                       {u.fullName}
@@ -932,6 +942,7 @@ export default function Messages() {
                 className="field"
                 type="text"
                 placeholder="e.g. Project Alpha"
+                maxLength={80}
                 value={groupName}
                 onChange={(e) => setGroupName(e.target.value)}
                 required
@@ -960,17 +971,10 @@ export default function Messages() {
                     <input
                       type="checkbox"
                       checked={selectedMembers.includes(u.id)}
+                      disabled={!selectedMembers.includes(u.id) && selectedMembers.length >= MAX_GROUP_MEMBERS}
                       onChange={() => toggleMember(u.id)}
                     />
-                    <div
-                      className="w-7 h-7 rounded-lg grid place-items-center text-xs font-bold flex-shrink-0"
-                      style={{
-                        background: "var(--accent-soft)",
-                        color: "var(--accent)",
-                      }}
-                    >
-                      {u.fullName?.charAt(0)}
-                    </div>
+                    <Avatar src={u.avatarUrl} name={u.fullName} className="w-7 h-7 rounded-lg text-xs" />
                     <div className="min-w-0">
                       <strong className="text-token text-xs font-semibold truncate block">
                         {u.fullName}
@@ -1007,6 +1011,7 @@ export default function Messages() {
             type="text"
             value={editGroupName}
             onChange={(e) => setEditGroupName(e.target.value)}
+            maxLength={80}
             required
           />
           <button className="btn-primary" type="submit">
@@ -1061,15 +1066,7 @@ export default function Messages() {
               style={{ border: "1px solid var(--border)" }}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className="w-8 h-8 rounded-lg grid place-items-center text-xs font-bold flex-shrink-0"
-                  style={{
-                    background: "var(--accent-soft)",
-                    color: "var(--accent)",
-                  }}
-                >
-                  {m.user?.fullName?.charAt(0)}
-                </div>
+                <Avatar src={m.user?.avatarUrl} name={m.user?.fullName} className="w-8 h-8 rounded-lg text-xs" />
                 <div className="min-w-0">
                   <strong className="text-token text-xs font-semibold truncate block">
                     {m.user?.fullName}

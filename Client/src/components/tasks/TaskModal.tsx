@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, ClipboardList, UserCheck } from "lucide-react";
+import axios from "axios";
 import api from "../../api/axios";
 import taskService from "../../services/taskService";
 
@@ -66,8 +67,15 @@ export default function TaskModal({ open, onClose, onSubmit, task, loading }) {
       dueDate:   form.dueDate   ? new Date(`${form.dueDate}T23:59:59`).toISOString()   : null,
       assigneeIds: selectedAssignees,
     };
-    const ok = await onSubmit(payload);
-    if (!ok) setError("Unable to save task.");
+    try {
+      const ok = await onSubmit(payload);
+      if (!ok) setError("Unable to save task.");
+    } catch (submitError) {
+      const message = axios.isAxiosError(submitError)
+        ? submitError.response?.data?.message
+        : null;
+      setError(message || "Unable to save task.");
+    }
   };
 
   return (
@@ -110,7 +118,7 @@ export default function TaskModal({ open, onClose, onSubmit, task, loading }) {
                 {}
                 <div className="col-span-2 flex flex-col gap-1.5">
                   <label className="text-xs font-bold" style={{ color: "var(--text-2)" }}>Description</label>
-                  <textarea className="field min-h-[80px] resize-y" name="description" value={form.description} onChange={handleChange} placeholder="Describe your task…" rows={3} />
+                  <textarea className="field min-h-[80px] resize-y" name="description" value={form.description} onChange={handleChange} placeholder="Describe your task…" rows={3} maxLength={5000} />
                 </div>
 
                 {}
@@ -161,13 +169,13 @@ export default function TaskModal({ open, onClose, onSubmit, task, loading }) {
                 {}
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-bold" style={{ color: "var(--text-2)" }}>Start Date</label>
-                  <input className="field" type="date" name="startDate" value={form.startDate} onChange={handleChange} />
+                  <input className="field" type="date" name="startDate" value={form.startDate} onChange={handleChange} max={form.dueDate || undefined} />
                 </div>
 
                 {}
                 <div className="col-span-2 flex flex-col gap-1.5">
                   <label className="text-xs font-bold" style={{ color: "var(--text-2)" }}>Due Date</label>
-                  <input className="field" type="date" name="dueDate" value={form.dueDate} onChange={handleChange} />
+                  <input className="field" type="date" name="dueDate" value={form.dueDate} onChange={handleChange} min={form.startDate || undefined} />
                 </div>
               </div>
 

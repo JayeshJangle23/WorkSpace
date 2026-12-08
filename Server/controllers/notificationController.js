@@ -1,5 +1,6 @@
 const prisma = require("../config/db");
 const { cacheGet, cacheSet, cacheDel, TTL, KEYS } = require("../config/redis");
+const { validateAllowedKeys } = require("../utils/inputValidation");
 
 const getNotifications = async (req, res) => {
   try {
@@ -52,6 +53,8 @@ const markAsRead = async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
+    const validationError = validateAllowedKeys(req.body, []);
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const notification = await prisma.notification.findUnique({
       where: { id },
@@ -86,6 +89,8 @@ const markAsRead = async (req, res) => {
 const markAllAsRead = async (req, res) => {
   try {
     const userId = req.user.id;
+    const validationError = validateAllowedKeys(req.body, []);
+    if (validationError) return res.status(400).json({ message: validationError });
 
     await prisma.notification.updateMany({
       where: { userId, isRead: false },
@@ -109,6 +114,8 @@ const deleteNotification = async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
+    const validationError = validateAllowedKeys(req.body, []);
+    if (validationError) return res.status(400).json({ message: validationError });
 
     const notification = await prisma.notification.findUnique({
       where: { id },

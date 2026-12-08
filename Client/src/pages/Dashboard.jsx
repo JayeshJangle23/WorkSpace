@@ -43,9 +43,33 @@ export default function Dashboard() {
 
   if (loading) {
     return (
-      <div className="loading-screen">
-        Loading dashboard...
+      // <div className="loading-screen">
+      //   Loading dashboard...
+      // </div>
+      <div className="min-h-screen bg-[#eef1ec] flex flex-col items-center justify-center">
+      <div className="flex gap-4 [perspective:500px]">
+        {[
+          "bg-blue-500",
+          "bg-violet-500",
+          "bg-cyan-500"
+        ].map((color, i) => (
+          <div
+            key={i}
+            className={`w-7 h-7 rounded-lg ${color} shadow-xl animate-bounce`}
+            style={{
+              animationDelay: `${i * 180}ms`,
+              transform: "rotateX(25deg) rotateY(-25deg)"
+            }}
+          />
+        ))}
       </div>
+      <h2 className="text-white font-bold text-2xl mt-12">
+        Loading Dashboard
+      </h2>
+      <p className="text-gray-400 text-sm mt-3">
+        Please wait while we prepare things
+      </p>
+    </div>
     );
   }
 

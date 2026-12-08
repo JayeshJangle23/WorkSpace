@@ -26,8 +26,19 @@ const taskService = {
     return response.data;
   },
 
-  updateTaskStatus: async (taskId, status) => {
-    const response = await api.patch(`/tasks/${taskId}/status`, { status });
+  updateTaskStatus: async (taskId, status, blockerDescription) => {
+    const response = await api.patch(`/tasks/${taskId}/status`, {
+      status,
+      ...(blockerDescription ? { blockerDescription } : {}),
+    });
+    return response.data;
+  },
+
+  resolveTaskBlocker: async (taskId, resolution) => {
+    const response = await api.patch(`/tasks/${taskId}/blocker`, {
+      action: "resolve",
+      resolution,
+    });
     return response.data;
   },
 
