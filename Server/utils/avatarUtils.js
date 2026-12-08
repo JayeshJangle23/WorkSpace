@@ -9,10 +9,31 @@ const MIME_EXTENSIONS = {
   "image/webp": ".webp",
 };
 
-const avatarDirectory = path.join(__dirname, "../uploads/avatars");
-const getPublicOrigin = () => {
+const getAvatarDirectory = (env = process.env) => {
+  const configuredDirectory = env.AVATAR_UPLOAD_DIR?.trim();
+  return configuredDirectory
+    ? path.resolve(configuredDirectory)
+    : path.join(__dirname, "../uploads/avatars");
+};
+
+const avatarDirectory = getAvatarDirectory();
+
+const getPublicOrigin = (env = process.env) => {
+  const localUrl = `http://localhost:${env.PORT || 3000}`;
+  let baseUrlIsLocal = false;
+  if (env.BASE_URL && env.RENDER_EXTERNAL_URL) {
+    try {
+      baseUrlIsLocal = ["localhost", "127.0.0.1", "::1"].includes(
+        new URL(env.BASE_URL).hostname,
+      );
+    } catch {
+      baseUrlIsLocal = false;
+    }
+  }
   const configuredUrl =
-    process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+    (baseUrlIsLocal ? env.RENDER_EXTERNAL_URL : env.BASE_URL) ||
+    env.RENDER_EXTERNAL_URL ||
+    localUrl;
   const parsedUrl = new URL(configuredUrl);
   if (!["http:", "https:"].includes(parsedUrl.protocol)) {
     throw new Error("BASE_URL must use http:// or https://");
@@ -132,6 +153,8 @@ const removeManagedAvatar = async (avatarUrl) => {
 };
 
 module.exports = {
+  getPublicOrigin,
+  getAvatarDirectory,
   validateAvatarUrl,
   isValidAvatarImage,
   saveAvatar,

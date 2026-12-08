@@ -21,6 +21,7 @@ const { redis } = require("./config/redis");
 const prisma = require("./config/db");
 const { getRuntimeConfig } = require("./config/runtimeConfig");
 const { requestBodyMiddleware } = require("./utils/inputValidation");
+const { avatarDirectory } = require("./utils/avatarUtils");
 const { startTaskReminderJob } = require("./services/taskReminderJob");
 const { allowedOrigins } = getRuntimeConfig();
 const server = http.createServer(app);
@@ -41,6 +42,7 @@ app.use(
 );
 app.use(cookieParser());
 
+app.use("/uploads/avatars", express.static(avatarDirectory));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 const io = new Server(server, {
   cors: {

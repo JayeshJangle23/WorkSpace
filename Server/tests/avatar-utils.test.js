@@ -4,7 +4,38 @@ const {
   validateAvatarUrl,
   isValidAvatarImage,
   getManagedAvatarPath,
+  getPublicOrigin,
+  getAvatarDirectory,
 } = require("../utils/avatarUtils");
+
+test("avatar URLs use Render's public origin when BASE_URL is unset or local", () => {
+  const renderOrigin = "https://workspace-team-management.onrender.com";
+  assert.equal(
+    getPublicOrigin({ RENDER_EXTERNAL_URL: renderOrigin }),
+    renderOrigin,
+  );
+  assert.equal(
+    getPublicOrigin({
+      BASE_URL: "http://localhost:3000",
+      RENDER_EXTERNAL_URL: renderOrigin,
+    }),
+    renderOrigin,
+  );
+  assert.equal(
+    getPublicOrigin({
+      BASE_URL: "https://api.example.com",
+      RENDER_EXTERNAL_URL: renderOrigin,
+    }),
+    "https://api.example.com",
+  );
+});
+
+test("avatar upload directory can be placed on a persistent disk", () => {
+  assert.equal(
+    getAvatarDirectory({ AVATAR_UPLOAD_DIR: "persistent/avatars" }),
+    require("path").resolve("persistent/avatars"),
+  );
+});
 
 test("avatar URLs are optional but only allow HTTP and HTTPS addresses", () => {
   assert.equal(validateAvatarUrl(undefined), undefined);

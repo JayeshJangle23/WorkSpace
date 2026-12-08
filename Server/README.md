@@ -15,7 +15,7 @@ Authorized message-history requests are cached in Redis per conversation for 30 
 
 ## Profile photos
 
-Users can set their own photo from **Settings → My Profile**. Admins can set a photo while creating or editing a user. Photos may be entered as HTTP(S) URLs or uploaded as JPEG, PNG, GIF, or WebP files up to 5 MB. Uploaded files are stored under `uploads/avatars/` and served under `/uploads/avatars/`; these files are publicly reachable, so users should only upload images they are comfortable sharing. Configure `BASE_URL` to the server's public origin when needed. This local disk storage is for development/single-server deployments. Use durable storage and a cleanup policy for production or multi-server deployments.
+Users can set their own photo from **Settings → My Profile**. Admins can set a photo while creating or editing a user. Photos may be entered as HTTP(S) URLs or uploaded as JPEG, PNG, GIF, or WebP files up to 5 MB. Uploaded files are served under `/uploads/avatars/` and are publicly reachable, so users should only upload images they are comfortable sharing. On Render, avatar URLs use `RENDER_EXTERNAL_URL` unless `BASE_URL` is set to a non-local public origin. The default local `uploads/avatars/` directory is not durable across Render deploys or restarts. For a Render persistent disk mounted at `/var/data`, set `AVATAR_UPLOAD_DIR=/var/data/avatars`; then re-upload any images that were stored only on a developer computer or on an ephemeral instance. For multi-instance deployments, use shared object storage instead.
 
 ## Production settings
 
