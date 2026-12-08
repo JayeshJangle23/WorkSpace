@@ -1,6 +1,5 @@
 # WorkSpace :- Task Management System 
 
-**Organization:** Clarigo InfoTech  
 **Project Type:** Full-Stack Web Application  
 **Document Version:** 1.0  
 **Date:** November 2026
@@ -742,5 +741,4 @@ VITE_SOCKET_URL=http://localhost:3000
 
 ---
 
-*Document generated for Clarigo InfoTech — Task Management System*  
 *Version 1.0 | November 2026*
