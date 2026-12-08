@@ -9,11 +9,11 @@ const {
   validateString,
 } = require("../utils/inputValidation");
 
-const { cookieSecure } = getRuntimeConfig();
+const { cookieSecure, cookieSameSite } = getRuntimeConfig();
 const COOKIE_OPTIONS = {
   httpOnly: true,
   secure: cookieSecure,
-  sameSite: "lax",
+  sameSite: cookieSameSite,
   path: "/",
 };
 

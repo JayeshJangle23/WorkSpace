@@ -22,12 +22,17 @@ test("production runtime config restricts origins and secures cookies", () => {
     "https://admin.example.com",
   ]);
   assert.equal(config.cookieSecure, true);
+  assert.equal(config.cookieSameSite, "none");
 });
 
 test("development config defaults to the local client origin", () => {
   assert.deepEqual(
     getRuntimeConfig({ JWT_SECRET: "development-secret" }),
-    { allowedOrigins: ["http://localhost:5173"], cookieSecure: false },
+    {
+      allowedOrigins: ["http://localhost:5173"],
+      cookieSecure: false,
+      cookieSameSite: "lax",
+    },
   );
 });
 

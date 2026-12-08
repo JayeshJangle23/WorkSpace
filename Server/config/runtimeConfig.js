@@ -25,6 +25,7 @@ const getRuntimeConfig = (env = process.env) => {
   return {
     allowedOrigins,
     cookieSecure: isProduction,
+    cookieSameSite: isProduction ? "none" : "lax",
   };
 };
 

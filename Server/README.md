@@ -19,7 +19,7 @@ Users can set their own photo from **Settings → My Profile**. Admins can set a
 
 ## Production settings
 
-Set `NODE_ENV=production`, use a randomly generated `JWT_SECRET` of at least 32 characters, and set `CLIENT_ORIGINS` to a comma-separated list of the exact HTTPS origins serving the client. The login cookie is marked secure in production. Keep `.env` private and configure database backups and monitoring for the deployment.
+Set `NODE_ENV=production`, use a randomly generated `JWT_SECRET` of at least 32 characters, and set `CLIENT_ORIGINS` to a comma-separated list of the exact HTTPS origins serving the client (for example, your Vercel deployment URL, without a trailing slash). Production login cookies use `SameSite=None; Secure` so browsers can send them from a separate Vercel site to the Render API; the client must use Axios/Socket.IO credentials. For the most reliable browser support, use custom client and API domains under the same registrable domain, since some browsers block third-party cookies. Keep `.env` private and configure database backups and monitoring for the deployment.
 
 ## Tests
 
