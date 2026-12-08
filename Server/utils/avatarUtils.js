@@ -153,6 +153,7 @@ const removeManagedAvatar = async (avatarUrl) => {
 };
 
 module.exports = {
+  avatarDirectory,
   getPublicOrigin,
   getAvatarDirectory,
   validateAvatarUrl,

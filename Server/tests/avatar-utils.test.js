@@ -4,6 +4,7 @@ const {
   validateAvatarUrl,
   isValidAvatarImage,
   getManagedAvatarPath,
+  avatarDirectory,
   getPublicOrigin,
   getAvatarDirectory,
 } = require("../utils/avatarUtils");
@@ -31,6 +32,8 @@ test("avatar URLs use Render's public origin when BASE_URL is unset or local", (
 });
 
 test("avatar upload directory can be placed on a persistent disk", () => {
+  assert.equal(typeof avatarDirectory, "string");
+  assert.match(avatarDirectory, /uploads[\\/]avatars$/);
   assert.equal(
     getAvatarDirectory({ AVATAR_UPLOAD_DIR: "persistent/avatars" }),
     require("path").resolve("persistent/avatars"),
